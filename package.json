@@ -1,6 +1,6 @@
 {
   "name": "payload-plugin-zod",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Generate Zod schemas from your Payload collections and globals",
   "homepage": "https://github.com/nimaebra/payload-plugin-zod#readme",
   "bugs": "https://github.com/nimaebra/payload-plugin-zod/issues",
