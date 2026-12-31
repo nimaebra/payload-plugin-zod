@@ -89,6 +89,67 @@ describe('fields', () => {
     expect(getSchema(code, 'ThingSchema')).toContain('fixed: z.number(),')
   })
 
+  it('ignores defaults that Payload treats as missing', async () => {
+    const code = await generate(
+      withFields([
+        { name: 'empty', type: 'text', defaultValue: '', required: true },
+        { name: 'nothing', type: 'number', defaultValue: null as never, required: true },
+        { name: 'none', type: 'select', defaultValue: [], hasMany: true, options: ['a'] },
+        { name: 'code', type: 'code', defaultValue: '', required: true },
+        { name: 'list', type: 'text', defaultValue: ['a'], hasMany: true, required: true },
+      ]),
+    )
+    const schema = getSchema(code, 'ThingCreateSchema')
+
+    expect(schema).toContain('empty: z.string().min(1),')
+    expect(schema).toContain('nothing: z.number(),')
+    expect(schema).not.toContain('.default([])')
+    expect(schema).toContain("code: z.string().default('')")
+    expect(schema).toContain("list: z.array(z.string()).min(1).default(['a'])")
+  })
+
+  it('ignores custom code that is empty', async () => {
+    const code = await generate(
+      withFields([{ name: 'a', type: 'text', custom: { zod: ' ' }, required: true }]),
+    )
+
+    expect(getSchema(code, 'ThingCreateSchema')).toContain('a: z.string().min(1),')
+  })
+
+  it('finds an ID field inside layout fields', async () => {
+    const code = await generate({
+      collections: [
+        {
+          slug: 'things',
+          fields: [
+            { type: 'tabs', tabs: [{ name: 'named', fields: [{ name: 'x', type: 'text' }] }] },
+            { type: 'row', fields: [{ name: 'id', type: 'number', required: true }] },
+          ],
+        },
+        {
+          slug: 'links',
+          fields: [{ name: 'thing', type: 'relationship', relationTo: 'things' as never }],
+        },
+      ],
+    })
+
+    expect(getSchema(code, 'LinkCreateSchema')).toContain('thing: z.number().nullish()')
+    expect(getSchema(code, 'ThingCreateSchema')).toContain('id: z.number()')
+    expect(getSchema(code, 'ThingUpdateSchema')).not.toContain('id: z.number()')
+  })
+
+  it('uses English descriptions and skips the ones it cannot write', async () => {
+    const code = await generate(
+      withFields([
+        { name: 'a', type: 'text', admin: { description: { de: 'Hallo', en: 'Hello' } } },
+        { name: 'b', type: 'text', admin: { description: () => 'Computed' } },
+      ]),
+    )
+
+    expect(getSchema(code, 'ThingSchema')).toContain("a: z.string().nullish().describe('Hello')")
+    expect(getSchema(code, 'ThingSchema')).toContain('b: z.string().nullish(),')
+  })
+
   it('uses custom code, also inside rows', async () => {
     const code = await generate(
       withFields([
@@ -241,6 +302,53 @@ describe('plugin', () => {
     const manual = await build(withFields([]), { autoGenerate: false })
 
     expect(manual.typescript.postProcess ?? []).toHaveLength(0)
+  })
+
+  it('writes the schemas when Payload generates its types', async () => {
+    const file = path.join(directory, 'hook.ts')
+    const config = await build(withFields([]), { outputFile: file })
+    const compiledTypes = 'export type A = string'
+
+    // The types of Payload 3 and 4 differ here.
+    const hooks = config.typescript.postProcess as unknown as ((args: unknown) => unknown)[]
+    const result = hooks[0]!({ compiledTypes, config })
+
+    expect(result).toBe(compiledTypes)
+    expect(readFileSync(file, 'utf8')).toContain('export const ThingSchema')
+  })
+
+  it('keeps the settings of the project and other plugins', async () => {
+    const postProcess = ({ compiledTypes }: { compiledTypes: string }) => compiledTypes
+    const config = await build({
+      ...withFields([]),
+      bin: [{ key: 'other', scriptPath: '/other.js' }],
+      custom: { mine: true },
+      typescript: {
+        autoGenerate: false,
+        outputFile: path.join(directory, 'payload-types.ts'),
+        postProcess: [postProcess as never],
+      },
+    } as Partial<Config>)
+
+    expect(config.custom).toMatchObject({ mine: true, 'payload-plugin-zod': {} })
+    expect(config.typescript.postProcess).toHaveLength(2)
+    expect((config as unknown as { bin: { key: string }[] }).bin.map(({ key }) => key)).toEqual([
+      'other',
+      'generate:zod',
+    ])
+  })
+
+  it('writes only the chosen globals', async () => {
+    const globals = () => [
+      { slug: 'header', fields: [] },
+      { slug: 'footer', fields: [] },
+    ]
+
+    const some = await generate({ globals: globals() }, { globals: ['footer' as never] })
+
+    expect(some).toContain('export const FooterSchema')
+    expect(some).not.toContain('HeaderSchema')
+    expect(await generate({ globals: globals() }, { globals: [] })).not.toContain('FooterSchema')
   })
 
   it('changes nothing when disabled', async () => {
