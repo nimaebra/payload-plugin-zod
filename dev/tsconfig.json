@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["**/*.ts", "../src/**/*.ts"],
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true,
+    "emitDeclarationOnly": false,
+    "declaration": false,
+    "paths": {
+      "@payload-config": ["./payload.config.ts"],
+      "payload-plugin-zod": ["../src/index.ts"]
+    }
+  }
+}

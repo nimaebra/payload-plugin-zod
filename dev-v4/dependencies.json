@@ -1,0 +1,7 @@
+{
+  "@payloadcms/db-sqlite": "4.0.0-beta.15",
+  "@payloadcms/richtext-lexical": "4.0.0-beta.15",
+  "@types/node": "24.12.3",
+  "payload": "4.0.0-beta.15",
+  "typescript": "6.0.3"
+}
