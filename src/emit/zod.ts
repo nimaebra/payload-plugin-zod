@@ -13,11 +13,19 @@ const banner = `/* eslint-disable */
  * and re-run \`payload generate:zod\` to regenerate this file.
  */`
 
+/** Payload's own pattern. Zod's default refuses some addresses that Payload accepts, like `a&b@c.dev`. */
+const emailPattern =
+  /^(?!.*\.\.)[\w!#$%&'*+/=?^`{|}~-](?:[\w!#$%&'*+/=?^`{|}~.-]*[\w!#$%&'*+/=?^`{|}~-])?@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/i
+
 /** Schemas that are written once at the top of the file, and only if something uses them. */
 const helpers = {
   dateString: `const dateString = z
   .string()
   .refine((value) => !Number.isNaN(Date.parse(value)), { error: 'Invalid date' })`,
+  email: `const email = z.email({
+  pattern: ${String(emailPattern)},
+})`,
+  isUnique: `const isUnique = (values: unknown[]) => new Set(values).size === values.length`,
   richText: `const richText = z.looseObject({
   root: z.looseObject({
     type: z.literal('root'),
@@ -42,6 +50,8 @@ const emitValue = (value: DefaultValue): string =>
 
 const withRange = ({ max, min }: { max?: number; min?: number }): string =>
   `${min === undefined ? '' : `.min(${min})`}${max === undefined ? '' : `.max(${max})`}`
+
+const notEmpty = ".refine((value) => Boolean(value), { error: 'Required' })"
 
 type CircularGroup = {
   customNames: Map<Schema, string>
@@ -153,7 +163,7 @@ export const emitZod = (declarations: Declaration[]): string => {
   const emitSchema = (schema: Schema): string => {
     switch (schema.type) {
       case 'array':
-        return `z.array(${emitSchema(schema.item)})${withRange(schema)}${schema.allowEmpty ? '.or(z.tuple([]))' : ''}`
+        return `z.array(${emitSchema(schema.item)})${withRange(schema)}${schema.unique ? `.refine(${useHelper('isUnique')}, { error: 'Duplicate values' })` : ''}${schema.allowEmpty ? '.or(z.tuple([]))' : ''}`
       case 'boolean':
         return 'z.boolean()'
       case 'custom':
@@ -163,7 +173,7 @@ export const emitZod = (declarations: Declaration[]): string => {
       case 'enum':
         return `z.enum([${schema.values.map(quote).join(', ')}])`
       case 'json':
-        return schema.hasOwnType ? '(z.json() as z.ZodType<any>)' : 'z.json()'
+        return `${schema.hasOwnType ? '(z.json() as z.ZodType<any>)' : 'z.json()'}${schema.notEmpty ? notEmpty : ''}`
       case 'literal':
         return `z.literal(${quote(schema.value)})`
       case 'number':
@@ -181,7 +191,7 @@ export const emitZod = (declarations: Declaration[]): string => {
       case 'string': {
         const base =
           schema.format === 'email'
-            ? 'z.email()'
+            ? useHelper('email')
             : schema.format === 'date'
               ? useHelper('dateString')
               : 'z.string()'

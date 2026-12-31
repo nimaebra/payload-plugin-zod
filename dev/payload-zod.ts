@@ -13,6 +13,12 @@ const dateString = z
   .string()
   .refine((value) => !Number.isNaN(Date.parse(value)), { error: 'Invalid date' })
 
+const email = z.email({
+  pattern: /^(?!.*\.\.)[\w!#$%&'*+/=?^`{|}~-](?:[\w!#$%&'*+/=?^`{|}~.-]*[\w!#$%&'*+/=?^`{|}~-])?@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/i,
+})
+
+const isUnique = (values: unknown[]) => new Set(values).size === values.length
+
 const richText = z.looseObject({
   root: z.looseObject({
     type: z.literal('root'),
@@ -141,7 +147,7 @@ export const ColumnsBlockSchema = z.object({
 
 export const PostCreateSchema = z.object({
   title: z.string().min(3).max(60).describe('The post\'s title'),
-  contactEmail: z.email().or(z.literal('')).nullish(),
+  contactEmail: email.or(z.literal('')).nullish(),
   publishedAt: dateString,
   summary: z.string().min(10).or(z.literal('')).nullish(),
   content: richText.nullish(),
@@ -152,7 +158,7 @@ export const PostCreateSchema = z.object({
   kind: z.enum(['article', 'video']).default('article'),
   videoUrl: z.string().min(1).nullish(),
   level: z.enum(['easy', 'hard']).nullish(),
-  topics: z.array(z.enum(['cms', 'design'])).min(1),
+  topics: z.array(z.enum(['cms', 'design'])).min(1).refine(isUnique, { error: 'Duplicate values' }),
   rating: z.number().min(0).max(5).nullish(),
   scores: z.array(z.number().max(10)).min(2).or(z.tuple([])).nullish(),
   keywords: z.array(z.string()).max(3).nullish(),
@@ -164,7 +170,7 @@ export const PostCreateSchema = z.object({
   settings: z.json().nullish(),
   colors: (z.json() as z.ZodType<any>).nullish(),
   snippet: z.string().nullish(),
-  categories: z.array(z.string()).nullish(),
+  categories: z.array(z.string().min(1)).nullish(),
   related: z.discriminatedUnion('relationTo', [
     z.object({
       relationTo: z.literal('posts'),
@@ -195,7 +201,7 @@ export const PostCreateSchema = z.object({
 
 export const PostUpdateSchema = z.object({
   title: z.string().min(3).max(60).optional().describe('The post\'s title'),
-  contactEmail: z.email().or(z.literal('')).nullish(),
+  contactEmail: email.or(z.literal('')).nullish(),
   publishedAt: dateString.optional(),
   summary: z.string().min(10).or(z.literal('')).nullish(),
   content: richText.nullish(),
@@ -206,7 +212,7 @@ export const PostUpdateSchema = z.object({
   kind: z.enum(['article', 'video']).optional(),
   videoUrl: z.string().min(1).nullish(),
   level: z.enum(['easy', 'hard']).nullish(),
-  topics: z.array(z.enum(['cms', 'design'])).min(1).optional(),
+  topics: z.array(z.enum(['cms', 'design'])).min(1).refine(isUnique, { error: 'Duplicate values' }).optional(),
   rating: z.number().min(0).max(5).nullish(),
   scores: z.array(z.number().max(10)).min(2).or(z.tuple([])).nullish(),
   keywords: z.array(z.string()).max(3).nullish(),
@@ -218,7 +224,7 @@ export const PostUpdateSchema = z.object({
   settings: z.json().nullish(),
   colors: (z.json() as z.ZodType<any>).nullish(),
   snippet: z.string().nullish(),
-  categories: z.array(z.string()).nullish(),
+  categories: z.array(z.string().min(1)).nullish(),
   related: z.discriminatedUnion('relationTo', [
     z.object({
       relationTo: z.literal('posts'),
@@ -472,7 +478,7 @@ export const MediaUpdateSchema = MediaCreateSchema.partial()
 export const UserCreateSchema = z.object({
   name: z.string().nullish(),
   avatar: z.number().nullish(),
-  email: z.email(),
+  email: email,
   password: z.string().min(3),
 })
 

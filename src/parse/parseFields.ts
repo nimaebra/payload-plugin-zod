@@ -47,6 +47,32 @@ const isStaticValue = (value: unknown): value is DefaultValue =>
     ? value.every((item) => typeof item === 'string' || typeof item === 'number')
     : ['boolean', 'number', 'string'].includes(typeof value)
 
+/** Payload treats these as missing, so a required field can't use them as its default. */
+const isMissing = (value: unknown, { type }: NamedField): boolean =>
+  value === undefined ||
+  value === null ||
+  (value === '' && type !== 'code') ||
+  (Array.isArray(value) && value.length === 0)
+
+/**
+ * Whether a hook fills in the field before Payload checks for missing values. `beforeChange` hooks
+ * run early enough too, but most only change a value that is there, so they don't count.
+ */
+const isFilledByHook = (field: NamedField): boolean => {
+  const { type, custom, hooks } = field as {
+    custom?: object
+    hooks?: { beforeValidate?: unknown[] }
+    type: string
+  }
+
+  return Boolean(
+    hooks?.beforeValidate?.length ||
+    // Payload 4 has a field type for slugs. In Payload 3, `slugField()` leaves this mark.
+    type === 'slug' ||
+    (custom && 'slugify' in custom),
+  )
+}
+
 const isOptional = ({ default: value, optional }: Property): boolean =>
   optional || value !== undefined
 
@@ -62,7 +88,8 @@ const parseRelation = (relationTo: string, context: ParseContext): Schema => {
   const id = context.getID(relationTo)
 
   if (context.operation !== 'read') {
-    return id
+    // An empty string is never an ID.
+    return id.type === 'string' ? { ...id, min: 1 } : id
   }
 
   const name = context.getReadName(relationTo)
@@ -126,6 +153,7 @@ const parseString = (
     return { type: 'string', format: field.type, ...(!field.required && { allowEmpty: true }) }
   }
 
+  // Payload 3 accepts empty code in a required field, and Payload 4 doesn't.
   if (field.type === 'code') {
     return { type: 'string' }
   }
@@ -146,7 +174,7 @@ const parseSchema = (field: NamedField, context: ParseContext): Schema => {
   const { operation } = context
   const code: unknown = 'custom' in field ? field.custom?.zod : undefined
 
-  if (typeof code === 'string') {
+  if (typeof code === 'string' && code.trim()) {
     return { type: 'custom', code }
   }
 
@@ -209,7 +237,11 @@ const parseSchema = (field: NamedField, context: ParseContext): Schema => {
     }
 
     case 'json':
-      return { type: 'json', hasOwnType: Boolean(field.jsonSchema) }
+      return {
+        type: 'json',
+        hasOwnType: Boolean(field.jsonSchema),
+        ...(operation !== 'read' && field.required && { notEmpty: true }),
+      }
 
     case 'number': {
       const schema: Schema =
@@ -235,7 +267,10 @@ const parseSchema = (field: NamedField, context: ParseContext): Schema => {
       const schema: Schema = values.length ? { type: 'enum', values } : { type: 'string' }
 
       return field.type === 'select' && field.hasMany
-        ? toList(schema, { required: field.required }, context)
+        ? {
+            ...toList(schema, { required: field.required }, context),
+            ...(operation !== 'read' && { unique: true }),
+          }
         : schema
     }
 
@@ -243,7 +278,14 @@ const parseSchema = (field: NamedField, context: ParseContext): Schema => {
     case 'upload': {
       const schema = parseRelationTo(field.relationTo, context)
 
-      return field.hasMany ? toList(schema, field, context) : schema
+      if (field.hasMany) {
+        return toList(schema, field, context)
+      }
+
+      // Forms send an empty string when nothing is selected. Payload allows that in optional fields.
+      return schema.type === 'string' && !field.required
+        ? context.getID(field.relationTo as string)
+        : schema
     }
 
     case 'richText':
@@ -306,15 +348,16 @@ const parseField = (field: NamedField, context: ParseContext): Property => {
 
   const defaultValue: unknown = 'defaultValue' in field ? field.defaultValue : undefined
 
+  if (isMissing(defaultValue, field)) {
+    return isFilledByHook(field) ? { ...base, optional: true } : base
+  }
+
   if (isStaticValue(defaultValue)) {
     return { ...base, default: defaultValue }
   }
 
-  // Payload runs functions and hooks before it checks for missing values.
-  const isFilledIn =
-    defaultValue !== undefined || Boolean('hooks' in field && field.hooks?.beforeValidate?.length)
-
-  return isFilledIn ? { ...base, optional: true } : base
+  // A function, or a value that can't be written as code.
+  return { ...base, optional: true }
 }
 
 export const parseFields = (
