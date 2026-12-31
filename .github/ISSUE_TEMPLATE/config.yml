@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions about Payload itself
+    url: https://github.com/payloadcms/payload/discussions
+    about: For anything that isn't about the generated schemas

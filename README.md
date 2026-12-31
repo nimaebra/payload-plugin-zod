@@ -3,7 +3,9 @@
 [![npm version](https://img.shields.io/npm/v/payload-plugin-zod?style=flat-square)](https://www.npmjs.com/package/payload-plugin-zod)
 [![npm downloads](https://img.shields.io/npm/dm/payload-plugin-zod?style=flat-square)](https://www.npmjs.com/package/payload-plugin-zod)
 [![CI](https://img.shields.io/github/actions/workflow/status/nimaebra/payload-plugin-zod/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/nimaebra/payload-plugin-zod/actions/workflows/ci.yml)
+[![Zod 4](https://img.shields.io/badge/Zod-4-3068b7?style=flat-square&logo=zod&logoColor=white)](#compatibility)
 [![Payload 3 and 4 beta](https://img.shields.io/badge/Payload-3%20%7C%204%20beta-black?style=flat-square)](#compatibility)
+[![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?style=flat-square)](https://www.conventionalcommits.org)
 [![MIT license](https://img.shields.io/npm/l/payload-plugin-zod?style=flat-square)](LICENSE)
 
 Generate [Zod](https://zod.dev) schemas from your [Payload](https://payloadcms.com) collections and globals.
@@ -126,10 +128,20 @@ The code has to be a string because it is copied into the generated file. Whethe
 - **Payload still validates everything.** The schemas catch mistakes earlier and give you types. They don't replace access control or Payload's own validation.
 - **Custom `validate` functions are not included**, because they can use the database or the current user. Use `custom.zod` if you want the same rule in the schema.
 - **Fields with a condition are always optional**, since the schema doesn't evaluate `admin.condition`. Payload still requires them when the condition is met.
-- **Drafts** may skip required fields in Payload. For those, use `PostCreateSchema.partial()`.
+- **Drafts** may skip required fields in Payload. To create one, use `PostCreateSchema.partial()`. `PostSchema` refuses a draft that misses a required field, and so does the schema of a global that was never saved.
+- **Documents with fields left out**, because of `select` or field access, need `PostSchema.partial()` too.
+- **Fields filled in by a hook** are optional if the hook is the field's own `beforeValidate`, and so are Payload's slug fields. With any other hook, use `PostCreateSchema.partial({ field: true })`.
 - **Localized fields** have the value of one language. Documents fetched with `locale: 'all'` don't match.
 - **Unknown fields are removed**, as Zod objects do by default. Use `.strict()` to refuse them instead.
 - **Uploads:** the schemas describe the document's fields, not the file.
+
+## Troubleshooting
+
+**A new field is missing from the schemas.** Run `pnpm payload generate:zod`, and check that `zodPlugin()` is the last plugin.
+
+**Payload can't find `generate:zod`.** Check that the plugin isn't `disabled`, and that `payload` runs with the right config. Set `PAYLOAD_CONFIG_PATH` if yours isn't in a usual place.
+
+**The schema accepts something Payload refuses, or the other way around.** Unless it's listed above, that's a bug. Please [open an issue](https://github.com/nimaebra/payload-plugin-zod/issues/new/choose) with the field's config.
 
 ## Compatibility
 
@@ -143,7 +155,7 @@ Every change is tested on both Payload versions.
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup and the tests.
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, the tests and how releases work.
 
 ## License
 
